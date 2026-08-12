@@ -1,0 +1,41 @@
+# Packages #
+############
+# it's better to unpack these files and commit the raw source
+# git has its own built in compression methods
+*.7z
+*.dmg
+*.gz
+*.iso
+*.jar
+*.rar
+*.tar
+*.zip
+!dist.zip
+
+# Logs and databases #
+######################
+*.log
+*.sql
+*.sqlite
+chinook.test.db
+
+# OS generated files #
+######################
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Node Modules #
+node_modules/
+
+# Temp and test files
+temp.txt
+test.json
+test.js
+
+archive/
+dist/
