@@ -1,6 +1,7 @@
 // Dependencies:
 import {  HIVE_QUEUE_CALLER, HiveQueueSenderID, HiveQueueWorkerFunction, HiveQueueHaltingFunction, HiveQueueEnv} from "../types/index.js";
 import { HiveQueueConfig, HiveQueueTask} from "../interfaces/index.js";
+import { HiveQueueError } from "./HiveQueueError.js";
 
 // Implements Asynchonous Queue For Delegating Tasks to Functions Bound to A Unique "Worker ID":
 export class HiveQueue<Env = unknown> {
@@ -17,7 +18,7 @@ export class HiveQueue<Env = unknown> {
 
         // Ensure shared mutable state is not a function:
         if (typeof(config.env) === "function") {
-             throw new Error("HiveQueueEnv Cannot Be A Function!");
+             throw HiveQueueError.INVALID_ENV();
         }
 
         // Set instance variables or initializes there defaults:
@@ -38,7 +39,7 @@ export class HiveQueue<Env = unknown> {
     // Binds a "worker ID" to it's function that's applied to a task:
     worker(id: string, fn: HiveQueueWorkerFunction<Env>) : this {
         if (this.workers.has(id)) {
-            throw new Error(`Given Worker ID "${id}" Is Already Bound To A Worker Function!`);
+            throw HiveQueueError.WORKER_ALREADY_BOUND(id);
         }
         this.workers.set(id, fn);
         return this;
@@ -50,12 +51,12 @@ export class HiveQueue<Env = unknown> {
         
         // Ensure "from" ID is for a registered worker if set:
         if (typeof from === "string" && !this.workers.has(from)) {
-            throw new Error(`No worker ID "${from}" To Send From!`)
+            throw HiveQueueError.UNKNOWN_SENDER(from);
         }
 
         // Ensure "to" ID is for a registered worker:
         if (!this.workers.has(to)) {
-            throw new Error(`No worker ID "${to}" To Send To!`)
+            throw HiveQueueError.UNKNOWN_RECEIVER(to);
         }
 
         // Add task to queue: 
@@ -89,13 +90,13 @@ export class HiveQueue<Env = unknown> {
                     // Get task from queue:
                     const task = this.tasks.shift();
                     if (task === undefined) {
-                        throw new Error("Cannont Process UNDEFIEND Task!")
+                        throw HiveQueueError.INVALID_TASK();
                     }
 
                     // Get worker from registry for that task:
                     const worker = this.workers.get(task.to);
                     if (worker === undefined) {
-                        throw new Error("Cannont Process Task With An Undefined Worker!")
+                        throw HiveQueueError.UNKNOWN_RECEIVER(task.to);
                     }
 
                     // Determines if task has been completed to guard against addtional calls:                    
@@ -112,7 +113,7 @@ export class HiveQueue<Env = unknown> {
                             try {
                                 // Only send messages if task hasn't finished yet:
                                 if (isDone) {
-                                    throw new Error("Cannot Send After Task Is Completed");
+                                    throw HiveQueueError.SEND_AFTER_DONE();
                                 }
                                 this.send({
                                     from:task.to,
@@ -128,7 +129,7 @@ export class HiveQueue<Env = unknown> {
                         done: async () => {
                             // Process next task is task hasn't finsihed already:
                             if (isDone) {
-                                throw new Error("Cannot Complete Task More Than Once!");
+                                throw HiveQueueError.DONE_AFTER_DONE();
                             }
                             isDone = true;
                             setTimeout(async () => {
@@ -140,22 +141,40 @@ export class HiveQueue<Env = unknown> {
                         halt:async (value : any) => {
                             // Only run halt if task hasn't finished yet:
                             if (isDone) {
-                                throw new Error("Cannot Halt After Task Is Completed!");
+                                throw HiveQueueError.HALT_AFTER_DONE();
                             }
                             isDone = true;
                             await this.halt(value);
                         },
                         
                         // Returns shared mutable state to worker:
-                        getEnv: () => this.env,
+                        getEnv: () => {         
+                            // Only return state if task hasn't finished yet:
+                            if (isDone) {
+                                throw HiveQueueError.GET_ENV_AFTER_DONE();
+                            }
+                            return this.env;
+                        },
 
                         // Updates shared mutable state from this work:
                         setEnv:( nextEnv : (env : HiveQueueEnv<Env>) => HiveQueueEnv<Env> ) => {
+                            
                             // Only mutate state if task hasn't finished yet:
                             if (isDone) {
-                                throw new Error("Cannot Set Env After Task Is Completed!");
+                                throw HiveQueueError.SET_ENV_AFTER_DONE();
                             }
-                            this.env = nextEnv(this.env);
+
+                            // Apply callback to env:
+                            const result =  nextEnv(this.env);;
+                            
+                            // Ensure env is not a function:
+                            if (typeof(result) === "function") {
+                                 throw HiveQueueError.INVALID_ENV();
+                            } 
+                            
+                            // Update env:
+                            this.env = result;
+
                         }
                     
                     })
