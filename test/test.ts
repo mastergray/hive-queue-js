@@ -1,18 +1,20 @@
 import {HiveQueue} from "../src/index.ts";
 
+// Definie what type shared mutable state is:
+type Env = {total:number};
 
-
-HiveQueue.init({env:{"total":10}})
-    .worker("add", async ({task, send, done, halt, env}) => {
+// Add 1 to shared total until we hit the value of total:
+HiveQueue.init<Env>({env:{"total":10}})
+    .worker("add", async ({task, send, done, halt}) => {
         setTimeout(async () => {
             const total = task.data + 1;
             await send("checker", total);
             await done();
         }, 100);
     })
-    .worker("checker", async ({task, send, done, halt, env}) => {
+    .worker("checker", async ({task, send, done, halt, getEnv}) => {
         const current = task.data;
-        const total = env.total;
+        const {total} = getEnv();
         console.log(`${total} / ${current}`);
         if (current < total ) {
             await send("add", current)

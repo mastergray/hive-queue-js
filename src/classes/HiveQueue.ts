@@ -1,24 +1,32 @@
 // Dependencies:
-import {  HIVE_QUEUE_CALLER, HiveQueueSenderID, HiveQueueWorkerFunction, HiveQueueHaltingFunction} from "../types/index.js";
-import { HiveQueueConfig, HiveQueueTask } from "../interfaces/index.js";
+import {  HIVE_QUEUE_CALLER, HiveQueueSenderID, HiveQueueWorkerFunction, HiveQueueHaltingFunction, HiveQueueEnv} from "../types/index.js";
+import { HiveQueueConfig, HiveQueueTask} from "../interfaces/index.js";
 
 // Implements Asynchonous Queue For Delegating Tasks to Functions Bound to A Unique "Worker ID":
-export class HiveQueue {
+export class HiveQueue<Env = unknown> {
 
     /* Instance Properties */
-    workers : Map<string, HiveQueueWorkerFunction>;     // Stores what worker ID is bound to what worker function
-    tasks : HiveQueueTask[];                            // Queues tasks to be delegated to workers by ID
-    env: object;                                        // Mutable shared data betweek workers
-    isActive: boolean;                                  // Determines if queue is procesing tasks or not        
-    haltFn: HiveQueueHaltingFunction                    // Function that's called when queue is halted
+    workers : Map<string, HiveQueueWorkerFunction<Env>>;   // Stores what worker ID is bound to what worker function
+    tasks : HiveQueueTask[];                               // Queues tasks to be delegated to workers by ID
+    env: HiveQueueEnv<Env>;                                // Mutable shared data betweek workers
+    isActive: boolean;                                     // Determines if queue is procesing tasks or not        
+    haltFn: HiveQueueHaltingFunction                       // Function that's called when queue is halted
 
     // CONSTRUCTOR \\
-    constructor( config : HiveQueueConfig = {})  {
+    constructor( config : HiveQueueConfig<Env>)  {
+
+        // Ensure shared mutable state is not a function:
+        if (typeof(config.env) === "function") {
+             throw new Error("HiveQueueEnv Cannot Be A Function!");
+        }
+
+        // Set instance variables or initializes there defaults:
         this.workers = config.workers ?? new Map();
         this.tasks = config.tasks ?? [];
-        this.env = config.env ?? {};
+        this.env = (config.env ?? {}) as HiveQueueEnv<Env>;
         this.isActive = config.isActive ?? false;
         this.haltFn = config.onHalt ?? HiveQueue.defaultHaltingFunction;
+
     }
 
     /**
@@ -28,7 +36,7 @@ export class HiveQueue {
      */
 
     // Binds a "worker ID" to it's function that's applied to a task:
-    worker(id: string, fn: HiveQueueWorkerFunction) : this {
+    worker(id: string, fn: HiveQueueWorkerFunction<Env>) : this {
         if (this.workers.has(id)) {
             throw new Error(`Given Worker ID "${id}" Is Already Bound To A Worker Function!`);
         }
@@ -138,8 +146,17 @@ export class HiveQueue {
                             await this.halt(value);
                         },
                         
-                        // Reference to shared mutable state between workers:
-                        env:this.env
+                        // Returns shared mutable state to worker:
+                        getEnv: () => this.env,
+
+                        // Updates shared mutable state from this work:
+                        setEnv:( nextEnv : (env : HiveQueueEnv<Env>) => HiveQueueEnv<Env> ) => {
+                            // Only mutate state if task hasn't finished yet:
+                            if (isDone) {
+                                throw new Error("Cannot Set Env After Task Is Completed!");
+                            }
+                            this.env = nextEnv(this.env);
+                        }
                     
                     })
 
@@ -170,8 +187,8 @@ export class HiveQueue {
      */
 
     // Static Factory Method \\
-    static init( config : HiveQueueConfig = {}) {
-        return new HiveQueue(config);
+    static init<Env = unknown>( config : HiveQueueConfig<Env> = {}) {
+        return new HiveQueue<Env>(config);
     }
 
     // Halting Function that's used when no other halting function is defined:
