@@ -14,7 +14,7 @@ export class HiveQueue<Env = unknown> {
     haltFn: HiveQueueHaltingFunction                       // Function that's called when queue is halted
 
     // CONSTRUCTOR \\
-    constructor( config : HiveQueueConfig<Env>)  {
+    constructor( config : HiveQueueConfig<Env> = {})  {
 
         // Ensure shared mutable state is not a function:
         if (typeof(config.env) === "function") {
@@ -72,8 +72,22 @@ export class HiveQueue<Env = unknown> {
 
     // Stops queue and calls halting function:
     async halt(value : any) : Promise<void> {
-        this.isActive = false;
-        await this.haltFn(value);
+        
+        try {
+
+            // Only stop if queue if it's already running:
+            if (this.isActive) {
+                this.isActive = false;
+                await this.haltFn(value);
+            }
+
+        } catch (err) {
+         
+            // Let's caller know that handler failed for some reason:
+            throw HiveQueueError.HALT_HANDLER_FAILED(err);
+        
+        }
+
     }
 
     // Processes next task in queue:
@@ -184,19 +198,29 @@ export class HiveQueue<Env = unknown> {
             }
 
         } catch (err) {
-        
+
             // Any thrown error with casue queue to stop:
             await this.halt(err);
-        
+
         }
 
     }
 
     // Start processing tasks with queue:
     async start({to, data} : {to : string, data : any}) : Promise<void> {
-        this.isActive = true;
-        this.send({to, data});
-        return await this.nextTask();
+        // Only start queue if it's not already running:
+        if (!this.isActive) {
+            this.isActive = true;
+
+            try {
+                this.send({to, data});
+            } catch (err) {
+                await this.halt(err);
+                return;
+            }
+
+            return await this.nextTask();
+        }
     }
 
     /**

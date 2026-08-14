@@ -20,6 +20,7 @@ export class HiveQueueError extends Error {
         SET_ENV_AFTER_DONE: 3003,
         GET_ENV_AFTER_DONE: 3004,
         INVALID_ENV: 4000,
+        HALT_HANDLER_FAILED: 4001,
         INVALID_TASK: 5000
     } as const;
 
@@ -129,6 +130,15 @@ export class HiveQueueError extends Error {
             HiveQueueError.Code.INVALID_ENV,
             "configuration",
             "HiveQueueEnv Cannot Be A Function!"
+        );
+    }
+
+    static HALT_HANDLER_FAILED(cause?: unknown): HiveQueueError {
+        return new HiveQueueError(
+            HiveQueueError.Code.HALT_HANDLER_FAILED,
+            "configuration",
+            "Halt Handler Failed!",
+            { cause }
         );
     }
 
