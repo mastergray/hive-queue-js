@@ -189,8 +189,3 @@ restart behavior, idle/starvation behavior, and stack-safe continuation.
 task-list state. It is not expected through normal public API use, so the
 suite verifies the error type and related reachable processing behavior
 without forcing that impossible state.
-
-## Notice
-
-`hive-queue` is under active development. The core worker and queue API is
-small, but naming, packaging, and runtime guard behavior may change.
