@@ -56,6 +56,22 @@ export default CTGTest.init("idle and starvation")
         await queue.nextTask();
         return !ran && queue.tasks.length === 1;
     }, CTGTestPredicates.isTrue())
+    .assert("manual drive processes pending task when active", async () => {
+        let seen: unknown;
+        const queue = HiveQueue.init({ isActive: true })
+            .worker("a", async ({ task, halt }) => {
+                seen = task.data;
+                await halt(true);
+            })
+            .onHalt(async () => {})
+            .send({
+                to: "a",
+                data: "manual"
+            });
+
+        await queue.nextTask();
+        return seen;
+    }, CTGTestPredicates.equals("manual"))
     .assert("preseeded task with missing worker halts on processing", async () => {
         let halted: unknown;
 
@@ -73,4 +89,3 @@ export default CTGTest.init("idle and starvation")
 
         return isHiveQueueError(halted, HiveQueueError.Code.UNKNOWN_RECEIVER);
     }, CTGTestPredicates.isTrue());
-

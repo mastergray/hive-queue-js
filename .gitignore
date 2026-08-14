@@ -38,4 +38,5 @@ test.json
 test.js
 
 archive/
+coverage/
 dist/

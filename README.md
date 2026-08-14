@@ -12,8 +12,8 @@ each worker controls when task processing continues or halts.
 * **Queued task routing**: Send task data from one worker to another by ID
 * **CPS continuation**: Workers call `done()` when the current task is complete
 * **Halting hook**: Stop the queue and handle final values or errors with `onHalt`
-* **Shared environment**: Pass mutable state through `env` for worker coordination
-* **Task lifecycle guards**: Prevent `send`, `done`, and `halt` misuse after completion
+* **Shared environment**: Coordinate workers with `getEnv()` and `setEnv()`
+* **Task lifecycle guards**: Prevent `send`, `done`, `halt`, `getEnv`, and `setEnv` misuse after completion
 
 ## Install
 
@@ -73,19 +73,30 @@ await HiveQueue.init()
 
 ### Shared Environment
 
-Use `env` to share mutable state between workers:
+Use `env` to initialize shared state, `getEnv()` to read it, and `setEnv()`
+to replace it:
 
 ```ts
 import { HiveQueue } from "hive-queue";
 
-await HiveQueue.init({
+type Env = {
+    total: number;
+    count: number;
+};
+
+await HiveQueue.init<Env>({
     env: {
         total: 3,
         count: 0
     }
 })
-    .worker("increment", async ({ task, send, done, halt, env }) => {
-        env.count += task.data;
+    .worker("increment", async ({ task, send, done, halt, getEnv, setEnv }) => {
+        setEnv((env) => ({
+            ...env,
+            count: env.count + task.data
+        }));
+
+        const env = getEnv();
 
         if (env.count < env.total) {
             await send("increment", 1);
@@ -104,20 +115,37 @@ await HiveQueue.init({
     });
 ```
 
+### Shared Environment Constraints
+
+`HiveQueue` does not allow `env` to be a function. This is checked when the
+queue is created and when `setEnv()` replaces the current environment.
+
+`getEnv()` returns the current environment value, and the `setEnv()` updater
+receives the current environment value. If that value is an object or array,
+it is passed by reference. Workers should treat environment values received
+from `getEnv()` or `setEnv()` as read-only and replace shared state by
+returning a new value from `setEnv()`. `HiveQueue` guards `getEnv()` and
+`setEnv()` after `done()` or `halt()`, but it does not prevent direct
+mutation of object references that were already handed to a worker.
+
 ### Error Handling
 
-Thrown worker errors halt the queue and are passed to `onHalt`:
+Thrown worker errors halt the queue and are passed to `onHalt`. Errors
+created by `HiveQueue` itself are `HiveQueueError` instances with a
+category and numeric code:
 
 ```ts
-import { HiveQueue } from "hive-queue";
+import { HiveQueue, HiveQueueError } from "hive-queue";
 
 await HiveQueue.init()
     .worker("fail", async () => {
         throw new Error("worker failed");
     })
     .onHalt(async (value) => {
-        if (value instanceof Error) {
-            console.error(value.message);
+        if (HiveQueueError.is(value)) {
+            value.log((message, code, category) => {
+                return `[${category}:${code}] ${message}`;
+            });
             return;
         }
 
@@ -128,6 +156,39 @@ await HiveQueue.init()
         data: null
     });
 ```
+
+`HiveQueueError.Code` exposes stable numeric codes for comparisons. A
+failing halt handler is wrapped as `HALT_HANDLER_FAILED` with the original
+failure attached as the cause. Internal queue invariants use the `internal`
+category, including `INVALID_TASK`.
+
+Reference docs:
+
+* [HiveQueue](./docs/HiveQueue.md)
+* [HiveQueueError](./docs/HiveQueueError.md)
+* [Interfaces](./docs/Interfaces.md)
+* [Types](./docs/Types.md)
+
+## Development
+
+Run the TypeScript check, build, and conformance suite:
+
+```sh
+npm run check
+npm run build
+npm test
+```
+
+The conformance suite is implemented with `ctg-js-test` and follows the
+behavioral sections in [the design document](./docs/hive-queue-design-doc.md).
+It covers registration, direct send validation, startup behavior,
+delegation, environment access, error convergence, lifecycle guards,
+restart behavior, idle/starvation behavior, and stack-safe continuation.
+
+`INVALID_TASK` is documented as a defensive internal error for impossible
+task-list state. It is not expected through normal public API use, so the
+suite verifies the error type and related reachable processing behavior
+without forcing that impossible state.
 
 ## Notice
 

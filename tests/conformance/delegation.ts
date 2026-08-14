@@ -3,6 +3,8 @@ import CTGTestPredicates from "ctg-js-test/predicates";
 import { HiveQueue, HiveQueueError } from "../../src/index.ts";
 import { isHiveQueueError, wait } from "./helpers.ts";
 
+const LARGE_CHAIN_TOTAL = 10000;
+
 export default CTGTest.init("delegation")
     .assert("worker send delegates to receiver", async () => {
         const seen: unknown[] = [];
@@ -68,4 +70,47 @@ export default CTGTest.init("delegation")
             });
 
         return isHiveQueueError(halted, HiveQueueError.Code.UNKNOWN_RECEIVER);
-    }, CTGTestPredicates.isTrue());
+    }, CTGTestPredicates.isTrue())
+    .assert("large delegated done chain does not overflow call stack", async () => {
+        const originalSetTimeout = globalThis.setTimeout;
+        let halted: unknown;
+
+        globalThis.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+            void timeout;
+            Promise.resolve().then(() => {
+                if (typeof handler === "function") {
+                    handler(...args);
+                }
+            });
+
+            return 0 as unknown as ReturnType<typeof setTimeout>;
+        }) as typeof setTimeout;
+
+        try {
+            await HiveQueue.init()
+                .worker("chain", async ({ task, send, done, halt }) => {
+                    if (task.data < LARGE_CHAIN_TOTAL) {
+                        await send("chain", task.data + 1);
+                        await done();
+                        return;
+                    }
+
+                    await halt(task.data);
+                })
+                .onHalt(async (value) => {
+                    halted = value;
+                })
+                .start({
+                    to: "chain",
+                    data: 0
+                });
+
+            while (halted === undefined) {
+                await wait(0);
+            }
+        } finally {
+            globalThis.setTimeout = originalSetTimeout;
+        }
+
+        return halted;
+    }, CTGTestPredicates.equals(LARGE_CHAIN_TOTAL));

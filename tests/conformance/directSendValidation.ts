@@ -2,7 +2,7 @@ import CTGTest from "ctg-js-test";
 import CTGTestPredicates from "ctg-js-test/predicates";
 import { HIVE_QUEUE_CALLER } from "../../src/types/index.ts";
 import { HiveQueue, HiveQueueError } from "../../src/index.ts";
-import { throwsHiveQueueError } from "./helpers.ts";
+import { throwsHiveQueueError, wait } from "./helpers.ts";
 
 export default CTGTest.init("direct send validation")
     .assert("unknown receiver is rejected", () => {
@@ -54,5 +54,27 @@ export default CTGTest.init("direct send validation")
             });
 
         return queue.tasks[0]?.from === "a";
-    }, CTGTestPredicates.isTrue());
+    }, CTGTestPredicates.isTrue())
+    .assert("direct sends are processed FIFO", async () => {
+        const seen: unknown[] = [];
+        const queue = HiveQueue.init({ isActive: true })
+            .worker("a", async ({ task, done }) => {
+                seen.push(task.data);
+                await done();
+            });
 
+        queue
+            .send({
+                to: "a",
+                data: 1
+            })
+            .send({
+                to: "a",
+                data: 2
+            });
+
+        await queue.nextTask();
+        await wait();
+
+        return seen.join(",");
+    }, CTGTestPredicates.equals("1,2"));

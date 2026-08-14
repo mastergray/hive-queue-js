@@ -13,7 +13,7 @@ All fields are optional. Missing fields are replaced by queue defaults.
 |----------|------|-------------|
 | workers | ?MAP<STRING, [hiveQueueWorkerFunction](./Types.md#hivequeueworkerfunction)> | Initial worker registry |
 | tasks | ?ARRAY<[hiveQueueTask](#hivequeuetask)> | Initial task list |
-| env | ?OBJECT | Mutable state shared between workers |
+| env | ?[hiveQueueEnv](./Types.md#hivequeueenv) | Shared state used by workers |
 | isActive | ?BOOL | Whether the queue starts in an active processing state |
 | onHalt | ?[hiveQueueHaltingFunction](./Types.md#hivequeuehaltingfunction) | Function called when the queue halts |
 

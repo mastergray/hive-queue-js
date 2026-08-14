@@ -56,4 +56,52 @@ export default CTGTest.init("error convergence")
                 && err.code === HiveQueueError.Code.HALT_HANDLER_FAILED
                 && err.cause === thrown;
         }
+    }, CTGTestPredicates.isTrue())
+    .assert("worker-context halt with failing handler raises wrapper into worker", async () => {
+        const thrown = new Error("handler failed");
+        let caught: unknown;
+
+        await HiveQueue.init()
+            .worker("stop", async ({ halt }) => {
+                try {
+                    await halt(1);
+                } catch (err) {
+                    caught = err;
+                }
+            })
+            .onHalt(async () => {
+                throw thrown;
+            })
+            .start({
+                to: "stop",
+                data: null
+            });
+
+        return HiveQueueError.is(caught)
+            && caught.code === HiveQueueError.Code.HALT_HANDLER_FAILED
+            && caught.cause === thrown;
+    }, CTGTestPredicates.isTrue())
+    .assert("worker throw with failing handler rejects start with wrapper", async () => {
+        const workerError = new Error("worker failed");
+        const handlerError = new Error("handler failed");
+
+        try {
+            await HiveQueue.init()
+                .worker("fail", async () => {
+                    throw workerError;
+                })
+                .onHalt(async () => {
+                    throw handlerError;
+                })
+                .start({
+                    to: "fail",
+                    data: null
+                });
+
+            return false;
+        } catch (err) {
+            return HiveQueueError.is(err)
+                && err.code === HiveQueueError.Code.HALT_HANDLER_FAILED
+                && err.cause === handlerError;
+        }
     }, CTGTestPredicates.isTrue());

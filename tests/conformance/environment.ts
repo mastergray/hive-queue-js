@@ -43,6 +43,42 @@ export default CTGTest.init("environment")
 
         return halted;
     }, CTGTestPredicates.equals(2))
+    .assert("setEnv replacement persists across worker invocations", async () => {
+        let halted: unknown;
+
+        await HiveQueue.init<CounterEnv>({
+            env: {
+                count: 0,
+                total: 3
+            }
+        })
+            .worker("increment", async ({ send, done, halt, getEnv, setEnv }) => {
+                setEnv((env) => ({
+                    ...env,
+                    count: env.count + 1
+                }));
+
+                const env = getEnv();
+
+                if (env.count < env.total) {
+                    await send("increment", null);
+                    await done();
+                    return;
+                }
+
+                await halt(env.count);
+            })
+            .onHalt(async (value) => {
+                halted = value;
+            })
+            .start({
+                to: "increment",
+                data: null
+            });
+
+        await wait(20);
+        return halted;
+    }, CTGTestPredicates.equals(3))
     .assert("setEnv cannot install function env", async () => {
         let halted: unknown;
 
@@ -108,4 +144,3 @@ export default CTGTest.init("environment")
         await wait();
         return isHiveQueueError(halted, HiveQueueError.Code.GET_ENV_AFTER_DONE);
     }, CTGTestPredicates.isTrue());
-
