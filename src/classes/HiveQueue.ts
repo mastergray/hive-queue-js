@@ -10,8 +10,12 @@ export class HiveQueue<Env = unknown> {
     workers : Map<string, HiveQueueWorkerFunction<Env>>;   // Stores what worker ID is bound to what worker function
     tasks : HiveQueueTask[];                               // Queues tasks to be delegated to workers by ID
     env: HiveQueueEnv<Env>;                                // Mutable shared data betweek workers
-    isActive: boolean;                                     // Determines if queue is procesing tasks or not        
-    haltFn: HiveQueueHaltingFunction                       // Function that's called when queue is halted
+    isActive: boolean;                                     // Determines if queue is procesing tasks or not
+    haltFn: HiveQueueHaltingFunction;                      // Function that's called when queue is halted
+    concurrent: boolean;                                   // Determines if tasks are dispatched on arrival with multiple tasks in flight
+    concurrency: number;                                   // Maximum number of tasks in flight at once
+    inFlight: number;                                      // Number of dispatched tasks that have not completed
+    pumpScheduled: boolean;                                // Determines if a dispatch pass is already pending
 
     // CONSTRUCTOR \\
     constructor( config : HiveQueueConfig<Env> = {})  {
@@ -21,19 +25,35 @@ export class HiveQueue<Env = unknown> {
              throw HiveQueueError.INVALID_ENV();
         }
 
+        // Ensure concurrency is a positive integer:
+        const concurrency = config.concurrency ?? 1;
+        if (typeof(concurrency) !== "number" || !Number.isInteger(concurrency) || concurrency < 1) {
+            throw HiveQueueError.INVALID_CONCURRENCY();
+        }
+
+        // Ensure concurrency does not exceed 1 unless concurrent processing is enabled:
+        const concurrent = config.concurrent ?? false;
+        if (!concurrent && concurrency > 1) {
+            throw HiveQueueError.INVALID_CONCURRENCY();
+        }
+
         // Set instance variables or initializes there defaults:
         this.workers = config.workers ?? new Map();
         this.tasks = config.tasks ?? [];
         this.env = (config.env ?? {}) as HiveQueueEnv<Env>;
         this.isActive = config.isActive ?? false;
         this.haltFn = config.onHalt ?? HiveQueue.defaultHaltingFunction;
+        this.concurrent = concurrent;
+        this.concurrency = concurrency;
+        this.inFlight = 0;
+        this.pumpScheduled = false;
 
     }
 
     /**
-     * 
-     *  Instance Methods 
-     * 
+     *
+     *  Instance Methods
+     *
      */
 
     // Binds a "worker ID" to it's function that's applied to a task:
@@ -48,7 +68,7 @@ export class HiveQueue<Env = unknown> {
     // Sends task to worker by ID:
     // NOTE: If no "from" is given then we assume the task is being sent direcrtly by the caller and not a worker:
     send({from = HIVE_QUEUE_CALLER, to, data} : {from?: HiveQueueSenderID, to: string, data: any}) : this {
-        
+
         // Ensure "from" ID is for a registered worker if set:
         if (typeof from === "string" && !this.workers.has(from)) {
             throw HiveQueueError.UNKNOWN_SENDER(from);
@@ -59,8 +79,14 @@ export class HiveQueue<Env = unknown> {
             throw HiveQueueError.UNKNOWN_RECEIVER(to);
         }
 
-        // Add task to queue: 
+        // Add task to queue:
         this.tasks.push({from, to, data});
+
+        // Wake queue on arrival when concurrent processing is enabled:
+        if (this.isActive) {
+            this.pump();
+        }
+
         return this;
     }
 
@@ -72,7 +98,7 @@ export class HiveQueue<Env = unknown> {
 
     // Stops queue and calls halting function:
     async halt(value : any) : Promise<void> {
-        
+
         try {
 
             // Only stop if queue if it's already running:
@@ -82,17 +108,47 @@ export class HiveQueue<Env = unknown> {
             }
 
         } catch (err) {
-         
+
             // Let's caller know that handler failed for some reason:
             throw HiveQueueError.HALT_HANDLER_FAILED(err);
-        
+
         }
+
+    }
+
+    // Requests a deferred dispatch pass when concurrent processing is enabled:
+    // NOTE: Requests coalesce so at most one pass is pending at a time:
+    pump() : void {
+
+        // Only pump when concurrent processing is enabled:
+        if (!this.concurrent) {
+            return;
+        }
+
+        // Only schedule one pass at a time:
+        if (this.pumpScheduled) {
+            return;
+        }
+
+        // Defer dispatch pass so it never runs on the requester's stack:
+        this.pumpScheduled = true;
+        setTimeout(() => {
+
+            // Clear flag first so sends made during this pass schedule a fresh one:
+            this.pumpScheduled = false;
+
+            // Dispatch tasks in FIFO order while active, tasks remain, and slots are free:
+            while (this.isActive && this.tasks.length > 0 && this.inFlight < this.concurrency) {
+                void this.nextTask();
+            }
+
+        }, 1);
 
     }
 
     // Processes next task in queue:
     async nextTask() : Promise<void> {
-        
+
         try {
 
             // Only run if queue is active:
@@ -113,9 +169,18 @@ export class HiveQueue<Env = unknown> {
                         throw HiveQueueError.UNKNOWN_RECEIVER(task.to);
                     }
 
-                    // Determines if task has been completed to guard against addtional calls:                    
+                    // Determines if task has been completed to guard against addtional calls:
                     let isDone = false;
-                    
+
+                    // Marks task complete and releases its in-flight slot:
+                    const complete = () => {
+                        isDone = true;
+                        this.inFlight = Math.max(0, this.inFlight - 1);
+                    };
+
+                    // Count task as in flight:
+                    this.inFlight++;
+
                     // Process task with that worker:
                     await worker({
 
@@ -139,30 +204,34 @@ export class HiveQueue<Env = unknown> {
                             }
                         },
 
-                        // Processes next task in queue:
+                        // Completes task and continues queue:
                         done: async () => {
                             // Process next task is task hasn't finsihed already:
                             if (isDone) {
                                 throw HiveQueueError.DONE_AFTER_DONE();
                             }
-                            isDone = true;
-                            setTimeout(async () => {
-                                await this.nextTask();
-                            }, 1);
+                            complete();
+                            if (this.concurrent) {
+                                this.pump();
+                            } else {
+                                setTimeout(async () => {
+                                    await this.nextTask();
+                                }, 1);
+                            }
                         },
-    
+
                         // Stop processing tasks:
                         halt:async (value : any) => {
                             // Only run halt if task hasn't finished yet:
                             if (isDone) {
                                 throw HiveQueueError.HALT_AFTER_DONE();
                             }
-                            isDone = true;
+                            complete();
                             await this.halt(value);
                         },
-                        
+
                         // Returns shared mutable state to worker:
-                        getEnv: () => {         
+                        getEnv: () => {
                             // Only return state if task hasn't finished yet:
                             if (isDone) {
                                 throw HiveQueueError.GET_ENV_AFTER_DONE();
@@ -172,25 +241,25 @@ export class HiveQueue<Env = unknown> {
 
                         // Updates shared mutable state from this work:
                         setEnv:( nextEnv : (env : HiveQueueEnv<Env>) => HiveQueueEnv<Env> ) => {
-                            
+
                             // Only mutate state if task hasn't finished yet:
                             if (isDone) {
                                 throw HiveQueueError.SET_ENV_AFTER_DONE();
                             }
 
                             // Apply callback to env:
-                            const result =  nextEnv(this.env);;
-                            
+                            const result =  nextEnv(this.env);
+
                             // Ensure env is not a function:
                             if (typeof(result) === "function") {
                                  throw HiveQueueError.INVALID_ENV();
-                            } 
-                            
+                            }
+
                             // Update env:
                             this.env = result;
 
                         }
-                    
+
                     })
 
                 }
@@ -212,10 +281,19 @@ export class HiveQueue<Env = unknown> {
         if (!this.isActive) {
             this.isActive = true;
 
+            // New run starts with a clean in-flight count:
+            this.inFlight = 0;
+
             try {
                 this.send({to, data});
             } catch (err) {
                 await this.halt(err);
+                return;
+            }
+
+            // Concurrent processing is driven by the pump requested in send:
+            if (this.concurrent) {
+                this.pump();
                 return;
             }
 
@@ -224,9 +302,9 @@ export class HiveQueue<Env = unknown> {
     }
 
     /**
-     * 
-     *  Static Methods 
-     * 
+     *
+     *  Static Methods
+     *
      */
 
     // Static Factory Method \\
@@ -238,5 +316,5 @@ export class HiveQueue<Env = unknown> {
     static async defaultHaltingFunction(value : any) {
         console.log(value);
     }
-        
+
 }
