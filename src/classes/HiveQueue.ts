@@ -118,7 +118,7 @@ export class HiveQueue<Env = unknown> {
 
     // Requests a deferred dispatch pass when concurrent processing is enabled:
     // NOTE: Requests coalesce so at most one pass is pending at a time:
-    pump() : void {
+    private pump() : void {
 
         // Only pump when concurrent processing is enabled:
         if (!this.concurrent) {

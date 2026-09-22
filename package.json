@@ -1,6 +1,6 @@
 {
   "name": "hive-queue",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "A minimalist asynchronous task queue for delegating work to named worker functions",
   "type": "module",
   "main": "./dist/index.js",

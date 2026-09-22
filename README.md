@@ -14,6 +14,7 @@ each worker controls when task processing continues or halts.
 * **Halting hook**: Stop the queue and handle final values or errors with `onHalt`
 * **Shared environment**: Coordinate workers with `getEnv()` and `setEnv()`
 * **Task lifecycle guards**: Prevent `send`, `done`, `halt`, `getEnv`, and `setEnv` misuse after completion
+* **Optional concurrency**: Enable dispatch on arrival with a configurable number of tasks in flight
 
 ## Install
 
@@ -115,6 +116,33 @@ await HiveQueue.init<Env>({
     });
 ```
 
+### Concurrent Processing
+
+By default the queue processes one task at a time and only advances when
+the current worker calls `done()`. Set `concurrent: true` to dispatch tasks
+as they arrive, with up to `concurrency` in flight at once. Workers are
+written the same way in both settings; only the scheduling changes.
+
+```ts
+import { HiveQueue } from "hive-queue";
+
+const queue = HiveQueue.init({ concurrent: true, concurrency: 3 })
+    .worker("work", async ({ task, done }) => {
+        await new Promise((resolve) => setTimeout(resolve, task.data));
+        console.log("finished", task.data);
+        await done();
+    });
+
+await queue.start({ to: "work", data: 300 });
+queue.send({ to: "work", data: 100 });
+queue.send({ to: "work", data: 200 });
+// finished 100, finished 200, finished 300
+```
+
+A concurrent queue that runs out of tasks stays active and wakes on the
+next `send()`. `concurrency` must be a positive integer and may only exceed
+`1` when `concurrent` is `true`.
+
 ### Shared Environment Constraints
 
 `HiveQueue` does not allow `env` to be a function. This is checked when the
@@ -180,10 +208,11 @@ npm test
 ```
 
 The conformance suite is implemented with `ctg-js-test` and follows the
-behavioral sections in [the design document](./docs/hive-queue-design-doc.md).
+behavioral sections in [the design document](./docs/hive-queue-design-doc.v2.md).
 It covers registration, direct send validation, startup behavior,
 delegation, environment access, error convergence, lifecycle guards,
-restart behavior, idle/starvation behavior, and stack-safe continuation.
+restart behavior, idle/starvation behavior, stack-safe continuation, and
+concurrent processing.
 
 `INVALID_TASK` is documented as a defensive internal error for impossible
 task-list state. It is not expected through normal public API use, so the
