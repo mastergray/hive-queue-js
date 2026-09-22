@@ -12,7 +12,9 @@ export interface HiveQueueConfig<Env = unknown> {
     tasks?:HiveQueueTask[],                              // Tasks to initialize queue qith
     env?:HiveQueueEnv<Env>;                              // Mutatable state shared between workers
     isActive?:boolean,                                   // Determines if queue is processing tasks or not
-    onHalt?:HiveQueueHaltingFunction                     // Function that's called when queue is halted
+    onHalt?:HiveQueueHaltingFunction,                    // Function that's called when queue is halted
+    concurrent?:boolean,                                 // Enables concurrent processing (dispatch on arrival, multiple tasks in flight)
+    concurrency?:number                                  // Maximum number of tasks in flight at once (positive integer, defaults to 1)
 }
 
 // Defines the structure of a task that can be operated on by a worker:

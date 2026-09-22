@@ -16,6 +16,8 @@ All fields are optional. Missing fields are replaced by queue defaults.
 | env | ?[hiveQueueEnv](./Types.md#hivequeueenv) | Shared state used by workers |
 | isActive | ?BOOL | Whether the queue starts in an active processing state |
 | onHalt | ?[hiveQueueHaltingFunction](./Types.md#hivequeuehaltingfunction) | Function called when the queue halts |
+| concurrent | ?BOOL | Enables concurrent processing: tasks dispatch on arrival and more than one may be in flight (default `false`) |
+| concurrency | ?NUMBER | Maximum tasks in flight at once; a positive integer that may only exceed `1` when `concurrent` is `true` (default `1`) |
 
 ```ts
 import { HiveQueue } from "hive-queue";

@@ -84,6 +84,7 @@ Static code table used for stable comparisons.
 | GET_ENV_AFTER_DONE | 3004 | lifecycle |
 | INVALID_ENV | 4000 | configuration |
 | HALT_HANDLER_FAILED | 4001 | configuration |
+| INVALID_CONCURRENCY | 4002 | configuration |
 | INVALID_TASK | 5000 | internal |
 
 ```ts
@@ -176,6 +177,16 @@ try {
 } catch (err) {
     throw HiveQueueError.HALT_HANDLER_FAILED(err);
 }
+```
+
+### HiveQueueError.INVALID_CONCURRENCY :: VOID -> hiveQueueError
+
+Creates a configuration error for an invalid `concurrency` value. The value
+must be a positive integer, and may only exceed `1` when `concurrent` is
+`true`.
+
+```ts
+throw HiveQueueError.INVALID_CONCURRENCY();
 ```
 
 ### HiveQueueError.INVALID_TASK :: VOID -> hiveQueueError

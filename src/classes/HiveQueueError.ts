@@ -21,6 +21,7 @@ export class HiveQueueError extends Error {
         GET_ENV_AFTER_DONE: 3004,
         INVALID_ENV: 4000,
         HALT_HANDLER_FAILED: 4001,
+        INVALID_CONCURRENCY: 4002,
         INVALID_TASK: 5000
     } as const;
 
@@ -139,6 +140,14 @@ export class HiveQueueError extends Error {
             "configuration",
             "Halt Handler Failed!",
             { cause }
+        );
+    }
+
+    static INVALID_CONCURRENCY(): HiveQueueError {
+        return new HiveQueueError(
+            HiveQueueError.Code.INVALID_CONCURRENCY,
+            "configuration",
+            "Concurrency Must Be A Positive Integer And Cannot Exceed 1 Unless Concurrency Is Enabled!"
         );
     }
 
