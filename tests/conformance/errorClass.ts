@@ -44,6 +44,10 @@ export default CTGTest.init("error class")
 
         return logged;
     }, CTGTestPredicates.equals("configuration:4000:HiveQueueEnv Cannot Be A Function!"))
+    .assert("invalid concurrency factory is a configuration error", () => {
+        const err = HiveQueueError.INVALID_CONCURRENCY();
+        return err.code === 4002 && err.category === "configuration";
+    }, CTGTestPredicates.isTrue())
     .assert("halt handler failure preserves cause", () => {
         const cause = new Error("halt failed");
         const err = HiveQueueError.HALT_HANDLER_FAILED(cause);
